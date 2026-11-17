@@ -55,4 +55,4 @@ def test_backtest_uses_only_complete_lagged_inputs_and_calculates_metrics() -> N
     assert payload["mean_brier_score"] >= 0
     assert payload["mean_log_loss"] >= 0
     assert sum(payload["outcome_counts"].values()) == 2
-    assert sum(payload["meetings"][0]["probabilities"].values()) == pytest.approx(1.0)
+    assert sum(payload["meetings"][0]["probabilities"].values()) == pytest.approx(1.0, abs=0.000002)

@@ -26,7 +26,7 @@ market bias = P(raise) - P(cut)
 ```
 
 Inputs range from `-1` (dovish/cut) to `+1` (hawkish/raise). A softmax converts
-the final bias to raise/hold/cut probabilities with a `0.30` hold preference.
+the final bias to raise/hold/cut probabilities with a `0.10` hold preference.
 Experiment 7 applies empirical shocks over 520 deterministic Monte Carlo draws.
 Successful refreshes append probability snapshots, charted by target meeting.
 Missing or invalid required inputs display `?` with an error, not fallback values.

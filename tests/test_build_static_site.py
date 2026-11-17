@@ -18,6 +18,7 @@ from whatthefed.prediction_history import (
     MACRO_WEIGHTS,
     PredictionHistoryError,
     build_prediction_snapshot,
+    calculate_data_prediction,
     merge_history,
 )
 
@@ -1255,6 +1256,12 @@ def test_prediction_snapshot_records_all_three_probabilities() -> None:
         "hold": 0.4,
         "cut": 0.05,
     }
+
+
+@pytest.mark.parametrize(("bias", "decision"), [(0.0, "hold"), (0.15, "raise"), (-0.15, "cut")])
+def test_small_hold_preference_yields_to_directional_evidence(bias: float, decision: str) -> None:
+    result = calculate_data_prediction(dict.fromkeys(MACRO_WEIGHTS, bias), "hold")
+    assert result["decision"] == decision
 
 
 def test_recent_hike_favors_wait_and_see_without_adding_raise_pressure() -> None:
