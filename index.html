@@ -581,6 +581,10 @@
       background: rgba(255, 255, 255, 0.03);
     }
 
+    #prediction-batch {
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    }
+
     .year-tab,
     .viz-tab {
       padding: 8px 20px;
@@ -858,6 +862,8 @@
             <span id="data-confidence" class="pill"></span>
           </div>
           <p id="data-rationale" class="note"></p>
+          <div id="prediction-batch" class="backtest-grid" aria-label="Prediction aggression comparison"></div>
+          <p class="note">Low / medium / high aggression changes confidence, not the direction of the economic signal. Medium is the headline model. These experimental probabilities are not yet calibrated.</p>
         </div>
       </div>
       <div id="sources" class="source-list"></div>
@@ -1124,6 +1130,7 @@
   <script src="data/gdp_dashboard_data.js"></script>
   <script src="data/fed_events_dashboard_data.js"></script>
   <script src="data/model_probability_history_data.js"></script>
+  <script src="assets/prediction-model.js"></script>
   <script>
     const dashboardData = {
       meeting_history: [
@@ -1263,20 +1270,13 @@
       };
     };
     const dataDecisionModel = (() => {
-      const macroWeights = Object.freeze({
-        cpi: 0.24,
-        ppi: 0.12,
-        labor: 0.21,
-        gdp: 0.12,
-        breakeven: 0.14,
-        treasury: 0.08,
-        policyRate: 0.05,
-        fiscal: 0.04,
-      });
-      const holdUtility = 0.10;
-      const dataTemperature = 2.40;
-      const recentActionHoldBoost = 0.10;
-      const recentActionReversalPenalty = 0.05;
+      const config = window.__PREDICTION_MODEL_CONFIG__;
+      if (!config) throw new Error("Shared prediction model configuration is missing.");
+      const macroWeights = Object.freeze(config.macro_weights);
+      const holdUtility = config.hold_utility;
+      const temperatures = Object.freeze(config.temperatures);
+      const recentActionHoldBoost = config.recent_action_hold_boost;
+      const recentActionReversalPenalty = config.recent_action_reversal_penalty;
       const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
       function blendMacro(inputs) {
@@ -1304,7 +1304,8 @@
         return { raise: weights.raise / total, hold: weights.hold / total, cut: weights.cut / total };
       }
 
-      function evaluate({ macroInputs, previousDecision }) {
+      function evaluate({ macroInputs, previousDecision, aggression = "medium" }) {
+        if (!(aggression in temperatures)) throw new Error(`Unknown prediction aggression: ${aggression}`);
         const macroBias = blendMacro(macroInputs);
         const utilities = { raise: macroBias, hold: holdUtility, cut: -macroBias };
         if (previousDecision === "raise") {
@@ -1314,7 +1315,7 @@
           utilities.hold += recentActionHoldBoost;
           utilities.raise -= recentActionReversalPenalty;
         }
-        const probabilities = probabilitiesFromUtilities(utilities, dataTemperature);
+        const probabilities = probabilitiesFromUtilities(utilities, temperatures[aggression]);
         const [decision, decisionConfidence] =
           Object.entries(probabilities).sort((a, b) => b[1] - a[1])[0];
         return { bias: macroBias, macroBias, utilities, probabilities, decision, confidence: decisionConfidence };
@@ -1328,6 +1329,7 @@
         blendMacro,
         probabilitiesFromBias,
         evaluate,
+        temperatures,
       };
     })();
     window.__WTF_DATA_MODEL__ = dataDecisionModel;
@@ -1425,6 +1427,9 @@
       }
 
       const result = dataDecisionModel.evaluate({ macroInputs, previousDecision });
+      const variants = Object.fromEntries(Object.keys(dataDecisionModel.temperatures).map(
+        aggression => [aggression, dataDecisionModel.evaluate({ macroInputs, previousDecision, aggression })],
+      ));
       const macroWeightText = Object.entries(dataDecisionModel.macroWeights)
         .map(([key, weight]) => {
           const labels = { policyRate: "policy rates", breakeven: "breakevens" };
@@ -1436,6 +1441,7 @@
         : `The previous ${previousDecision} only boosts wait-and-see and mildly reduces an immediate reversal; it does not favor another ${previousDecision}.`;
       return {
         ...result,
+        variants,
         error: false,
         rationale:
           `Macro-data model for the ${formatMeetingDate(marketOverlay?.target_meeting)} FOMC meeting: ` +
@@ -1507,6 +1513,16 @@
     document.getElementById("data-confidence").textContent =
       dataPrediction.error ? "? data probability" : `${formatPct(dataPrediction.confidence)} data probability`;
     document.getElementById("data-rationale").textContent = dataPrediction.rationale;
+    const predictionBatch = document.getElementById("prediction-batch");
+    for (const aggression of Object.keys(dataDecisionModel.temperatures)) {
+      const card = document.createElement("div");
+      card.className = "backtest-card";
+      const prediction = dataPrediction.variants?.[aggression];
+      card.textContent = prediction
+        ? `${aggression.toUpperCase()}: ${prediction.decision.toUpperCase()} ${formatPct(prediction.confidence)} | Raise ${formatPct(prediction.probabilities.raise)} / Hold ${formatPct(prediction.probabilities.hold)} / Cut ${formatPct(prediction.probabilities.cut)}`
+        : `${aggression.toUpperCase()}: ? Prediction unavailable`;
+      predictionBatch.appendChild(card);
+    }
 
     const sources = document.getElementById("sources");
     const sourceItems = new Set();

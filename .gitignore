@@ -7,4 +7,5 @@ data/
 *.db
 *.sqlite3
 .refresh-cache/
+.calibration/
 .env.neo4j

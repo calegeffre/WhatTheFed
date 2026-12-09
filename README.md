@@ -14,22 +14,90 @@ WhatTheFed is a lightweight Fed dashboard that combines official policy text, ma
 
 ## Prediction model
 
-The headline prediction, Monte Carlo, and sensitivity experiments share this ensemble:
+The independent macro-data headline uses:
 
 ```text
 macro bias  = 24% CPI + 12% PPI + 21% labor + 12% GDP
               + 14% breakevens + 8% Treasury curve
               + 5% policy rates + 4% fiscal impulse
-policy bias = carry-over × prior FOMC bias + (1 - carry-over) × macro bias
-final bias  = 45% market bias + 55% policy bias
-market bias = P(raise) - P(cut)
+utilities   = raise: macro bias, hold: 0.10, cut: -macro bias
+probability = softmax(temperature × utilities)
 ```
 
 Inputs range from `-1` (dovish/cut) to `+1` (hawkish/raise). A softmax converts
-the final bias to raise/hold/cut probabilities with a `0.10` hold preference.
+the utilities to raise/hold/cut probabilities with a `0.10` hold preference.
+After a raise or cut, hold utility increases by `0.10` and immediate reversal
+utility decreases by `0.05`. Market pricing remains a separate forecast.
+Visualization experiments may blend market and policy context; they do not
+change the independent headline.
 Experiment 7 applies empirical shocks over 520 deterministic Monte Carlo draws.
 Successful refreshes append probability snapshots, charted by target meeting.
 Missing or invalid required inputs display `?` with an error, not fallback values.
+
+### Prediction experiments and monthly evaluation
+
+The shared configuration in `assets/prediction-model.js` defines three
+simultaneous forecasts: **low, medium, high** aggression with temperatures
+`1.60 / 2.40 / 3.20`. Medium preserves the existing model. Higher temperature
+increases confidence in the favored outcome, not the direction; these are
+experimental, uncalibrated probabilities. The dashboard shows all three
+triplets. Successful refreshes freeze their probabilities, inputs, previous
+decision, configuration, version and configuration-derived batch ID.
+
+The Pages build persists the full frozen history on the `prediction-archive`
+branch before publishing, refusing to remove or alter archived snapshots.
+On the first deployment it initializes from existing cached or Pages history.
+The branch must be writable by the Actions `GITHUB_TOKEN` (including any branch
+protection rules); archive failure prevents deployment. Do not delete or rewrite
+the branch. Pages/cache remain available for other data; this archive protects
+forecasts from cache eviction.
+
+`.github/workflows/calibrate-predictions.yml` runs at **16:20 UTC on the first
+of each month** and supports manual dispatch. It reads a pinned archive commit
+and fetches up to 24 recent official FOMC statements. Each new decision,
+including a hold, must agree with the change in published target ranges from the
+preceding statement; missing or inconsistent ranges fail the run rather than
+guessing. For each completed decision it scores the latest forecast per batch
+captured at least 24 hours before 00:00 UTC on the meeting date. Late or missing
+forecasts are reported, not reconstructed; legacy snapshots without variants
+are excluded.
+
+Each meeting is equally weighted. The report compares multiclass Brier score
+(0–2), log loss (lower is better for both), and accuracy against market
+probabilities and an always-hold baseline. Zero probabilities are floored at
+`1e-12` for log loss. Different batch IDs are evaluated separately. History,
+statements and the report are available as workflow artifacts for 90 days;
+the report also records the history checksum and archive commit in the issue.
+
+For new outcomes the job creates a deduplicated evidence issue and assigns
+Copilot cloud agent to propose a **review-only PR**. The requested PR description
+includes decisions, forecast timestamps, all probabilities, scores, baselines,
+sample sizes, parameter changes, train/held-out split and limitations. The agent
+is instructed to keep medium unchanged until at least 12 live scored meetings in
+that batch, with at least four chronological held-out meetings, a lower held-out
+Brier score and no worse log loss than medium. Until then it keeps all three
+settings unchanged and proposes evidence-only PRs, so the batch can accumulate
+enough observations. Afterward it may propose evidence-backed low/high challengers.
+Historical revised-data backtests
+are exploratory. These are review instructions, not an automatic promotion
+gate; no change is automatically merged.
+
+**Activation:** merge to the default branch, allow Actions to write contents,
+enable Copilot cloud agent, and set the Actions secret `COPILOT_CALIBRATION_TOKEN`
+to an eligible user's GitHub token. The Copilot assignment API requires a user
+token, not `GITHUB_TOKEN` or an installation token. A fine-grained PAT needs
+metadata read and Actions, contents, issues and pull requests read/write for
+this repository; a classic PAT needs `repo`. Agent usage may incur charges.
+Never put the token in source or chat. Missing credentials fail the job when a
+new decision needs dispatch, after saving its report. An unassigned issue is
+retried without duplicating it; corrected outcomes get a separate evaluation.
+
+To reproduce using downloaded workflow artifacts:
+
+```sh
+python -m whatthefed.calibration --history-file history.js --decisions-file decisions.js --as-of YYYY-MM-DD --output report.json
+python -m pytest tests/test_prediction_calibration.py -q
+```
 
 Data at a Glance is a nested treemap grouped into Market Data (Kalshi and
 Polymarket), Inflation, Labor, Growth & Fiscal, Rates & Funding, and Policy
@@ -83,7 +151,7 @@ refresh failures retain saved results and do not block successful current data.
 - The Fed calendar supplies Board speeches, Chair highlights, and official livestream links.
 - Hosted builds save observations and payloads in `.refresh-cache`, even after later failures. Actions cache can be evicted and is not a permanent backup.
 - Pages publishes static HTML, assets, and generated JavaScript, never the database.
-- Model probability history is preserved from cache or deployed Pages payloads.
+- Model probability history is preserved on the `prediction-archive` Git branch.
 
 Build the same static artifact locally with:
 

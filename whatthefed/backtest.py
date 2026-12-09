@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Mapping
 
-from .prediction_history import MACRO_WEIGHTS, calculate_data_prediction, read_js_payload
+from .prediction_history import MACRO_WEIGHTS, MODEL_VERSION, calculate_data_prediction, read_js_payload
 
 
 HISTORY_GLOBALS = {
@@ -102,7 +102,7 @@ def build_backtest_payload(
     }
     return {
         "generated_at": generated_at or datetime.now(timezone.utc).isoformat(),
-        "model_version": "data-v1",
+        "model_version": MODEL_VERSION,
         "window_years": years,
         "coverage_start": results[0]["meeting_date"],
         "coverage_end": results[-1]["meeting_date"],

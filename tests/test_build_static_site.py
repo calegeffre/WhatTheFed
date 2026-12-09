@@ -30,7 +30,7 @@ SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "build-static-si
 def dashboard_assets(tmp_path: Path) -> None:
     assets = tmp_path / "assets"
     assets.mkdir()
-    for name in ("meeting-evidence.js", "data-treemap.js", "favicon.svg"):
+    for name in ("meeting-evidence.js", "data-treemap.js", "prediction-model.js", "favicon.svg"):
         (assets / name).write_text(
             (SCRIPT_PATH.parents[1] / "assets" / name).read_text(encoding="utf-8"),
             encoding="utf-8",
@@ -90,6 +90,22 @@ def test_backtest_detects_new_or_corrected_completed_decisions(results, needs_up
     assert namespace["backtest_needs_update"](
         {"meetings": results}, history, as_of=date(2026, 10, 28),
     ) is needs_update
+
+
+def test_backtest_refreshes_when_model_version_changes() -> None:
+    namespace = _script_namespace()
+    history = {"meetings": [{
+        "meeting_date": "2026-10-28", "decision": "hold",
+        "target_lower": 3.75, "target_upper": 4.0,
+    }]}
+    results = [{"meeting_date": "2026-10-28", "actual": "hold"}]
+    assert namespace["backtest_needs_update"](
+        {"model_version": "old-model", "meetings": results}, history, as_of=date(2026, 11, 1),
+    )
+    assert not namespace["backtest_needs_update"](
+        {"model_version": namespace["MODEL_VERSION"], "meetings": results}, history,
+        as_of=date(2026, 11, 1),
+    )
 
 
 @pytest.mark.parametrize("existing_archive", [False, True])
@@ -397,6 +413,7 @@ def test_build_site_only_fetches_fred_on_explicit_refresh(
     assert all((output_dir / "data" / name).is_file() for name in namespace["EXPECTED_PAYLOADS"])
     assert (output_dir / "index.html").is_file()
     assert (output_dir / "assets/data-treemap.js").is_file()
+    assert (output_dir / "assets/prediction-model.js").is_file()
     assert (output_dir / "assets/favicon.svg").read_bytes() == (
         SCRIPT_PATH.parents[1] / "assets/favicon.svg"
     ).read_bytes()
@@ -1247,7 +1264,7 @@ def test_prediction_snapshot_records_all_three_probabilities() -> None:
 
     assert snapshot["target_meeting"] == "2026-09-16"
     assert snapshot["decision"] == "hold"
-    assert snapshot["model_version"] == "data-v1"
+    assert snapshot["model_version"] == "data-v2-batch-1"
     assert sum(snapshot["probabilities"].values()) == pytest.approx(1.0, abs=0.000002)
     assert snapshot["confidence"] == snapshot["probabilities"]["hold"]
     assert snapshot["market_prediction"]["decision"] == "raise"
