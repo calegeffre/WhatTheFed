@@ -7,7 +7,7 @@ import json
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import urljoin
@@ -274,6 +274,26 @@ class FOMCIngestionService:
     def ingest(self, *, max_meetings: int = 12) -> list[FOMCStatement]:
         calendar_html = self.fetch_text(self.calendar_url)
         statement_urls = parse_calendar_statement_urls(calendar_html, max_meetings=max_meetings)
+        return self._ingest_urls(statement_urls)
+
+    def ingest_since(self, start: date) -> list[FOMCStatement]:
+        calendar_html = self.fetch_text(self.calendar_url)
+        urls = parse_calendar_statement_urls(calendar_html)
+        earliest = min(_statement_url_date(url) for url in urls)
+        if earliest >= start:
+            for year in range(earliest.year - 1, start.year - 2, -1):
+                archived_url = f"{FOMC_BASE_URL}/monetarypolicy/fomchistorical{year}.htm"
+                urls.extend(parse_calendar_statement_urls(self.fetch_text(archived_url)))
+                if min(_statement_url_date(url) for url in urls) < start:
+                    break
+        by_date = {_statement_url_date(url): url for url in urls}
+        preceding = [day for day in by_date if day < start]
+        if not preceding:
+            raise FOMCIngestionError(f"No preceding official statement found before {start}.")
+        selected = [day for day in by_date if day >= start] + [max(preceding)]
+        return self._ingest_urls([by_date[day] for day in sorted(selected, reverse=True)])
+
+    def _ingest_urls(self, statement_urls: list[str]) -> list[FOMCStatement]:
         statements: list[FOMCStatement] = []
         for statement_url in statement_urls:
             statement_html = self.fetch_text(statement_url)
@@ -281,6 +301,13 @@ class FOMCIngestionService:
             self.store.write_statement(statement)
             statements.append(statement)
         return statements
+
+
+def _statement_url_date(url: str) -> date:
+    match = re.search(r"monetary(\d{8})a\.htm", url, re.IGNORECASE)
+    if match is None:
+        raise FOMCIngestionError(f"Unable to infer statement date from URL: {url}")
+    return datetime.strptime(match.group(1), "%Y%m%d").date()
 
 
 def parse_calendar_statement_urls(calendar_html: str, *, max_meetings: int | None = None) -> list[str]:
@@ -361,11 +388,25 @@ def main(argv: list[str] | None = None) -> int:
         "--history-js",
         help="Optional path to write per-year FOMC meeting history as JS (window.__FOMC_HISTORY_DATA__) for index.html.",
     )
+    parser.add_argument(
+        "--forecast-history-js",
+        help="Fetch all decisions since the earliest experimental forecast, plus the preceding statement.",
+    )
     args = parser.parse_args(argv)
 
     store = FOMCStatementStore(args.db_path)
     service = FOMCIngestionService(store=store)
-    statements = service.ingest(max_meetings=args.max_meetings)
+    if args.forecast_history_js:
+        from .calibration import forecast_start
+        from .prediction_history import read_js_payload
+
+        history = read_js_payload(Path(args.forecast_history_js), "__MODEL_PROBABILITY_HISTORY_DATA__")
+        if not isinstance(history, dict) or not isinstance(history.get("snapshots"), list):
+            raise FOMCIngestionError("Frozen forecast archive is missing snapshots.")
+        start = forecast_start(history)
+        statements = service.ingest_since(start) if start is not None else service.ingest(max_meetings=24)
+    else:
+        statements = service.ingest(max_meetings=args.max_meetings)
     if args.dashboard_js:
         export_dashboard_fomc_js(
             db_path=args.db_path,

@@ -7,23 +7,15 @@ import math
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Mapping
+from .model_config import BATCH_ID, MODEL_CONFIG
 
 
-MACRO_WEIGHTS = {
-    "cpi": 0.24,
-    "ppi": 0.12,
-    "labor": 0.21,
-    "gdp": 0.12,
-    "breakeven": 0.14,
-    "treasury": 0.08,
-    "policyRate": 0.05,
-    "fiscal": 0.04,
-}
-HOLD_UTILITY = 0.10
-DATA_TEMPERATURE = 2.40
-RECENT_ACTION_HOLD_BOOST = 0.10
-RECENT_ACTION_REVERSAL_PENALTY = 0.05
-MODEL_VERSION = "data-v1"
+MACRO_WEIGHTS = MODEL_CONFIG["macro_weights"]
+HOLD_UTILITY = MODEL_CONFIG["hold_utility"]
+DATA_TEMPERATURE = MODEL_CONFIG["temperatures"]["medium"]
+RECENT_ACTION_HOLD_BOOST = MODEL_CONFIG["recent_action_hold_boost"]
+RECENT_ACTION_REVERSAL_PENALTY = MODEL_CONFIG["recent_action_reversal_penalty"]
+MODEL_VERSION = MODEL_CONFIG["version"]
 PAYLOAD_GLOBALS = {
     "fomc": ("fomc_dashboard_data.js", "__FOMC_DASHBOARD_DATA__"),
     "market": ("market_dashboard_data.js", "__MARKET_DASHBOARD_DATA__"),
@@ -79,7 +71,9 @@ def _parse_date(value: object, label: str) -> date:
         raise PredictionHistoryError(f"{label} is missing or invalid.") from error
 
 
-def _data_probabilities(macro_bias: float, previous_decision: str) -> dict[str, float]:
+def _data_probabilities(
+    macro_bias: float, previous_decision: str, temperature: float = DATA_TEMPERATURE,
+) -> dict[str, float]:
     utilities = {"raise": macro_bias, "hold": HOLD_UTILITY, "cut": -macro_bias}
     if previous_decision == "raise":
         utilities["hold"] += RECENT_ACTION_HOLD_BOOST
@@ -88,7 +82,7 @@ def _data_probabilities(macro_bias: float, previous_decision: str) -> dict[str, 
         utilities["hold"] += RECENT_ACTION_HOLD_BOOST
         utilities["raise"] -= RECENT_ACTION_REVERSAL_PENALTY
 
-    weights = {key: math.exp(value * DATA_TEMPERATURE) for key, value in utilities.items()}
+    weights = {key: math.exp(value * temperature) for key, value in utilities.items()}
     total = sum(weights.values())
     return {key: value / total for key, value in weights.items()}
 
@@ -96,7 +90,13 @@ def _data_probabilities(macro_bias: float, previous_decision: str) -> dict[str, 
 def calculate_data_prediction(
     macro_inputs: Mapping[str, object],
     previous_decision: str,
+    *,
+    aggression: str = "medium",
 ) -> dict[str, object]:
+    if aggression not in MODEL_CONFIG["temperatures"]:
+        raise PredictionHistoryError(f"Unknown prediction aggression: {aggression}.")
+    if previous_decision not in {"raise", "hold", "cut"}:
+        raise PredictionHistoryError("Previous FOMC decision is missing or invalid.")
     missing = set(MACRO_WEIGHTS) - set(macro_inputs)
     if missing:
         raise PredictionHistoryError(f"Macro inputs are missing: {', '.join(sorted(missing))}.")
@@ -108,13 +108,26 @@ def calculate_data_prediction(
         -1.0,
         1.0,
     )
-    probabilities = _data_probabilities(macro_bias, previous_decision)
+    probabilities = _data_probabilities(
+        macro_bias, previous_decision, MODEL_CONFIG["temperatures"][aggression],
+    )
     decision = max(probabilities, key=probabilities.__getitem__)
     return {
         "decision": decision,
         "confidence": probabilities[decision],
         "macro_bias": macro_bias,
         "probabilities": probabilities,
+    }
+
+
+def calculate_prediction_batch(
+    macro_inputs: Mapping[str, object], previous_decision: str,
+) -> dict[str, dict[str, object]]:
+    return {
+        aggression: calculate_data_prediction(
+            macro_inputs, previous_decision, aggression=aggression,
+        )
+        for aggression in MODEL_CONFIG["temperatures"]
     }
 
 
@@ -171,7 +184,8 @@ def build_prediction_snapshot(
         raise PredictionHistoryError(
             "Target meeting must be later than the previous FOMC meeting."
         )
-    data_prediction = calculate_data_prediction(macro_inputs, previous_decision)
+    variants = calculate_prediction_batch(macro_inputs, previous_decision)
+    data_prediction = variants["medium"]
     data_probabilities = data_prediction["probabilities"]
     data_decision = str(data_prediction["decision"])
     market_decision = max(market_probabilities, key=market_probabilities.__getitem__)
@@ -181,6 +195,20 @@ def build_prediction_snapshot(
         "captured_at": snapshot_time,
         "target_meeting": meeting_date.isoformat(),
         "model_version": MODEL_VERSION,
+        "batch_id": BATCH_ID,
+        "model_config": MODEL_CONFIG,
+        "macro_inputs": macro_inputs,
+        "previous_decision": previous_decision,
+        "variants": {
+            name: {
+                "decision": prediction["decision"],
+                "confidence": round(float(prediction["confidence"]), 6),
+                "probabilities": {
+                    key: round(value, 6) for key, value in prediction["probabilities"].items()
+                },
+            }
+            for name, prediction in variants.items()
+        },
         "decision": data_decision,
         "confidence": round(data_probabilities[data_decision], 6),
         "bias": round(float(data_prediction["macro_bias"]), 6),
