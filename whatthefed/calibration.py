@@ -68,16 +68,20 @@ def _summary(scores: list[Mapping[str, object]]) -> dict[str, object]:
     }
 
 
-def verify_decision_ranges(
-    decisions: list[Mapping[str, object]], history: Mapping[str, object], *, as_of: date,
-) -> None:
+def forecast_start(history: Mapping[str, object]) -> date | None:
     snapshots = [
         item for item in history.get("snapshots", [])
         if isinstance(item, Mapping) and "variants" in item
     ]
-    if not snapshots:
+    return min((_timestamp(item.get("captured_at")).date() for item in snapshots), default=None)
+
+
+def verify_decision_ranges(
+    decisions: list[Mapping[str, object]], history: Mapping[str, object], *, as_of: date,
+) -> None:
+    start = forecast_start(history)
+    if start is None:
         return
-    start = min(_timestamp(item["captured_at"]).date() for item in snapshots)
     ordered = sorted(decisions, key=lambda item: date.fromisoformat(str(item.get("meeting_date"))))
     for index, decision in enumerate(ordered):
         meeting_date = date.fromisoformat(str(decision.get("meeting_date")))

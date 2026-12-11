@@ -54,7 +54,9 @@ forecasts from cache eviction.
 
 `.github/workflows/calibrate-predictions.yml` runs at **16:20 UTC on the first
 of each month** and supports manual dispatch. It reads a pinned archive commit
-and fetches up to 24 recent official FOMC statements. Each new decision,
+and fetches official FOMC statements since the first experimental forecast,
+including the preceding statement. Older statements are obtained from the Fed's
+historical meeting pages when they roll off the current calendar. Each new decision,
 including a hold, must agree with the change in published target ranges from the
 preceding statement; missing or inconsistent ranges fail the run rather than
 guessing. For each completed decision it scores the latest forecast per batch
@@ -67,7 +69,8 @@ Each meeting is equally weighted. The report compares multiclass Brier score
 probabilities and an always-hold baseline. Zero probabilities are floored at
 `1e-12` for log loss. Different batch IDs are evaluated separately. History,
 statements and the report are available as workflow artifacts for 90 days;
-the report also records the history checksum and archive commit in the issue.
+the issue also records the history checksum and archive commit. Large reports are
+linked as workflow artifacts instead of being embedded in the issue.
 
 For new outcomes the job creates a deduplicated evidence issue and assigns
 Copilot cloud agent to propose a **review-only PR**. The requested PR description

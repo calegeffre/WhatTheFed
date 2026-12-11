@@ -11,6 +11,8 @@ import pytest
 
 from whatthefed.calibration import CalibrationError, evaluate_batches, main, score_prediction, verify_decision_ranges
 from whatthefed.forecast_archive import verify_archive
+from whatthefed import fomc_ingestion
+from whatthefed.fomc_ingestion import FOMCIngestionError, FOMCIngestionService
 from whatthefed.model_config import MODEL_CONFIG, load_model_config
 from whatthefed.prediction_history import MACRO_WEIGHTS, calculate_prediction_batch
 
@@ -119,6 +121,60 @@ def test_official_outcome_requires_consistent_target_ranges():
         verify_decision_ranges([current], history, as_of=date(2026, 11, 1))
 
 
+def test_ingestion_keeps_all_decisions_after_24_meetings(monkeypatch):
+    dates = [date(2025, 12, 1)] + [
+        date(2026 + i // 12, i % 12 + 1, 15) for i in range(25)
+    ]
+    html = "".join(
+        f'<a href="/newsevents/pressreleases/monetary{day:%Y%m%d}a.htm">Statement</a>'
+        for day in dates
+    )
+    service = FOMCIngestionService(Mock(), fetch_text=lambda url: html)
+    fetch_selected = Mock(side_effect=lambda urls: urls)
+    monkeypatch.setattr(service, "_ingest_urls", fetch_selected)
+    urls = service.ingest_since(date(2026, 1, 1))
+    assert len(urls) == 26
+    assert "monetary20251201a.htm" in urls[-1]
+
+
+def test_ingestion_fetches_older_calendar_years_and_baseline(monkeypatch):
+    def calendar(*dates):
+        return "".join(
+            f'<a href="/newsevents/pressreleases/monetary{day}a.htm">Statement</a>'
+            for day in dates
+        )
+
+    pages = {
+        "current": calendar("20310115", "20310315"),
+        "https://www.federalreserve.gov/monetarypolicy/fomchistorical2030.htm": calendar("20300115"),
+        "https://www.federalreserve.gov/monetarypolicy/fomchistorical2029.htm": calendar("20290115", "20290715"),
+    }
+    service = FOMCIngestionService(Mock(), calendar_url="current", fetch_text=pages.__getitem__)
+    monkeypatch.setattr(service, "_ingest_urls", lambda urls: urls)
+    urls = service.ingest_since(date(2029, 6, 1))
+    assert [url[-13:-5] for url in urls] == ["20310315", "20310115", "20300115", "20290715", "20290115"]
+
+
+def test_ingestion_fails_when_preceding_statement_is_missing(monkeypatch):
+    html = '<a href="/newsevents/pressreleases/monetary20260115a.htm">Statement</a>'
+    service = FOMCIngestionService(Mock(), fetch_text=lambda url: html)
+    with pytest.raises(FOMCIngestionError, match="preceding"):
+        service.ingest_since(date(2026, 1, 1))
+
+
+def test_ingestion_cli_derives_start_from_frozen_history(tmp_path, monkeypatch):
+    history = tmp_path / "history.js"
+    history.write_text("window.__MODEL_PROBABILITY_HISTORY_DATA__ = "
+                       + json.dumps({"snapshots": [snapshot()]}) + ";")
+    service = Mock()
+    service.ingest_since.return_value = []
+    monkeypatch.setattr(fomc_ingestion, "FOMCIngestionService", lambda **kwargs: service)
+    assert fomc_ingestion.main([
+        "--db-path", str(tmp_path / "statements.db"), "--forecast-history-js", str(history),
+    ]) == 0
+    service.ingest_since.assert_called_once_with(date(2026, 10, 26))
+
+
 def test_archive_rejects_lost_or_changed_snapshots(tmp_path):
     previous = tmp_path / "previous.js"
     current = tmp_path / "current.js"
@@ -210,6 +266,30 @@ def test_dispatch_creates_then_verifies_copilot_assignment(monkeypatch):
     assignment = api.call_args_list[3].args[1]
     assert assignment["agent_assignment"]["base_branch"] == "main"
     assert assignment["assignees"] == [module.BOT]
+
+
+def test_dispatch_links_large_report_artifact_instead_of_failing(monkeypatch):
+    module = dispatcher()
+    large_report = report()
+    large_report["context"] = "x" * 65000
+    issue = {"number": 2, "html_url": "https://github.com/test/repo/issues/2"}
+    api = Mock(side_effect=[
+        [[]],
+        {"data": {"repository": {"suggestedActors": {"nodes": [{"login": "copilot-swe-agent"}]}}}},
+        issue,
+        {"assignees": [{"login": "copilot-swe-agent[bot]"}]},
+    ])
+    monkeypatch.setenv("GH_TOKEN", "test-token")
+    monkeypatch.setenv("CALIBRATION_RUN_URL", "https://github.com/test/repo/actions/runs/123")
+    monkeypatch.setenv("CALIBRATION_RUN_ID", "123")
+    monkeypatch.setattr(module, "gh_json", api)
+    module.request_tuning(large_report, repo="test/repo", base_branch="main")
+    body = api.call_args_list[2].args[1]["body"]
+    assert module.marker("2026-10-28:hold") in body
+    assert "prediction-calibration-report-123" in body
+    assert "gh run download 123" in body
+    assert len(body.encode()) <= 60000
+    assert large_report["context"] not in body
 
 
 def test_dispatch_retries_unassigned_issue_without_creating_duplicate(monkeypatch):

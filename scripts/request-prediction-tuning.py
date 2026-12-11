@@ -117,13 +117,30 @@ def request_tuning(report: dict, *, repo: str, base_branch: str, archive_ref: st
         + f"\nWorkflow evidence: {os.environ.get('CALIBRATION_RUN_URL', 'local evaluation')}"
         + "\n\nReproduce: download history.js and decisions.js from the linked workflow artifacts "
         + "(verify the history checksum above). To independently refresh official statements use "
-        + "`python -m whatthefed.fomc_ingestion --max-meetings 24 --history-js decisions.js`, then "
+        + "`python -m whatthefed.fomc_ingestion --forecast-history-js history.js --history-js decisions.js`, then "
         + f"`python -m whatthefed.calibration --history-file history.js --decisions-file decisions.js --as-of {report['as_of']} --output report.json`."
-        + "\n\nComplete frozen evaluation report (includes previously reviewed meetings for context):\n```json\n"
-        + json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n```\n"
     )
+    serialized_report = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
+    full_body = (
+        body
+        + "\n\nComplete frozen evaluation report (includes previously reviewed meetings for context):\n```json\n"
+        + serialized_report + "\n```\n"
+    )
+    if len(full_body.encode()) <= 60000:
+        body = full_body
+    else:
+        run_url = os.environ.get("CALIBRATION_RUN_URL")
+        run_id = os.environ.get("CALIBRATION_RUN_ID")
+        if not run_url or not run_id:
+            raise RuntimeError("Large evaluation reports require a workflow run URL and report artifact.")
+        body += (
+            f"\n\nThe complete evaluation report is retained as the workflow artifact "
+            f"`prediction-calibration-report-{run_id}` at {run_url}. Download it with "
+            f"`gh run download {run_id} --repo {repo} --name "
+            f"prediction-calibration-report-{run_id} --dir .calibration`."
+        )
     if len(body.encode()) > 60000:
-        raise RuntimeError("Evaluation issue exceeds the safe body limit; split the evidence before dispatching.")
+        raise RuntimeError("Evaluation issue metadata exceeds the safe body limit.")
     issue = gh_json(
         ["--method", "POST", f"repos/{repo}/issues"],
         {"title": f"{TITLE_PREFIX} Decisions through {new[-1]['meeting_date']}", "body": body},
