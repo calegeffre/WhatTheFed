@@ -60,6 +60,47 @@ def test_browser_python_prediction_batch_parity(previous, bias):
         assert browser[name]["decision"] == python[name]["decision"]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js unavailable")
+def test_prediction_range_shows_endpoint_winners_and_medium_breakdown():
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    start = html.index("    function renderPredictionBatch(")
+    end = html.index("    renderPredictionBatch(document", start)
+    script = """
+class Element {
+  constructor() { this.children = []; this.style = {}; this.textContent = ""; }
+  replaceChildren() { this.children = []; this.textContent = ""; }
+  appendChild(child) { this.children.push(child); }
+  append(...children) { this.children.push(...children); }
+  setAttribute() {}
+}
+const document = { createElement: () => new Element() };
+const formatPct = value => `${Math.round((value || 0) * 100)}%`;
+""" + html[start:end] + """
+const result = new Element();
+const variants = {
+  low: {decision:"raise", confidence:.44, probabilities:{raise:.44,hold:.39,cut:.17}},
+  medium: {decision:"raise", confidence:.48, probabilities:{raise:.48,hold:.40,cut:.12}},
+  high: {decision:"raise", confidence:.51, probabilities:{raise:.51,hold:.41,cut:.08}},
+};
+renderPredictionBatch(result, variants);
+const labels = result.children[0].children.map(child => child.textContent);
+const marker = result.children[1].children[0].style.left;
+const breakdown = result.children[2].textContent;
+variants.low.confidence = variants.medium.confidence = variants.high.confidence = .4;
+renderPredictionBatch(result, variants);
+const tied = result.children[1].children[0].style.left;
+renderPredictionBatch(result, null);
+console.log(JSON.stringify({labels, marker, breakdown, tied, missing:result.textContent}));
+"""
+    result = subprocess.run(["node", "-e", script], text=True, capture_output=True, check=True)
+    payload = json.loads(result.stdout)
+    assert payload["labels"] == ["Low: RAISE 44%", "Medium: RAISE 48%", "High: RAISE 51%"]
+    assert float(payload["marker"].rstrip("%")) == pytest.approx(4 / 7 * 100)
+    assert payload["breakdown"] == "Medium: Raise 48% / Hold 40% / Cut 12%"
+    assert payload["tied"] == "50%"
+    assert payload["missing"] == "Prediction range unavailable"
+
+
 def test_shared_config_rejects_unordered_temperatures(tmp_path):
     config = deepcopy(MODEL_CONFIG)
     config["temperatures"]["low"] = config["temperatures"]["high"]
