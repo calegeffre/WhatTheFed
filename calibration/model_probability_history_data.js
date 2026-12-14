@@ -1,5 +1,5 @@
 window.__MODEL_PROBABILITY_HISTORY_DATA__ = {
-  "generated_at": "2026-12-13T15:33:34.200047+00:00",
+  "generated_at": "2026-12-14T15:35:51.679264+00:00",
   "snapshots": [
     {
       "bias": 0.349205,
@@ -3554,6 +3554,90 @@ window.__MODEL_PROBABILITY_HISTORY_DATA__ = {
             "cut": 0.118231,
             "hold": 0.406693,
             "raise": 0.475077
+          }
+        }
+      }
+    },
+    {
+      "batch_id": "1a8541579212632e",
+      "bias": 0.279758,
+      "captured_at": "2026-12-14T15:35:51.678787+00:00",
+      "confidence": 0.486059,
+      "decision": "raise",
+      "macro_inputs": {
+        "breakeven": -0.42,
+        "cpi": 0.426,
+        "fiscal": 0.1217,
+        "gdp": 0.7667,
+        "labor": 0.0744,
+        "policyRate": -0.0729,
+        "ppi": 1.0,
+        "treasury": 0.09333333333333312
+      },
+      "market_prediction": {
+        "confidence": 0.7974,
+        "decision": "raise",
+        "probabilities": {
+          "cut": 0.0159,
+          "hold": 0.1867,
+          "raise": 0.7974
+        }
+      },
+      "model_config": {
+        "hold_utility": 0.1,
+        "macro_weights": {
+          "breakeven": 0.14,
+          "cpi": 0.24,
+          "fiscal": 0.04,
+          "gdp": 0.12,
+          "labor": 0.21,
+          "policyRate": 0.05,
+          "ppi": 0.12,
+          "treasury": 0.08
+        },
+        "recent_action_hold_boost": 0.1,
+        "recent_action_reversal_penalty": 0.05,
+        "temperatures": {
+          "high": 3.2,
+          "low": 1.6,
+          "medium": 2.4
+        },
+        "version": "data-v2-batch-1"
+      },
+      "model_version": "data-v2-batch-1",
+      "previous_decision": "raise",
+      "probabilities": {
+        "cut": 0.112561,
+        "hold": 0.401381,
+        "raise": 0.486059
+      },
+      "target_meeting": "2027-01-27",
+      "variants": {
+        "high": {
+          "confidence": 0.521661,
+          "decision": "raise",
+          "probabilities": {
+            "cut": 0.074186,
+            "hold": 0.404153,
+            "raise": 0.521661
+          }
+        },
+        "low": {
+          "confidence": 0.443007,
+          "decision": "raise",
+          "probabilities": {
+            "cut": 0.167061,
+            "hold": 0.389932,
+            "raise": 0.443007
+          }
+        },
+        "medium": {
+          "confidence": 0.486059,
+          "decision": "raise",
+          "probabilities": {
+            "cut": 0.112561,
+            "hold": 0.401381,
+            "raise": 0.486059
           }
         }
       }
