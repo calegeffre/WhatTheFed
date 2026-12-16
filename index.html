@@ -582,7 +582,58 @@
     }
 
     #prediction-batch {
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      margin-top: 16px;
+      padding: 14px;
+      border: 1px solid rgba(141, 200, 255, 0.14);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .prediction-range-labels {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .prediction-range-labels span:nth-child(2) { text-align: center; }
+    .prediction-range-labels span:last-child { text-align: right; }
+
+    .prediction-range-track {
+      position: relative;
+      height: 2px;
+      margin: 14px 6px;
+      background: rgba(141, 200, 255, 0.5);
+    }
+
+    .prediction-range-track::before,
+    .prediction-range-track::after {
+      content: "";
+      position: absolute;
+      top: -4px;
+      width: 2px;
+      height: 10px;
+      background: #8dc8ff;
+    }
+
+    .prediction-range-track::before { left: 0; }
+    .prediction-range-track::after { right: 0; }
+
+    .prediction-range-marker {
+      position: absolute;
+      top: 50%;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #8dc8ff;
+      transform: translate(-50%, -50%);
+    }
+
+    .prediction-medium-values {
+      margin: 0;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
     }
 
     .year-tab,
@@ -862,8 +913,7 @@
             <span id="data-confidence" class="pill"></span>
           </div>
           <p id="data-rationale" class="note"></p>
-          <div id="prediction-batch" class="backtest-grid" aria-label="Prediction aggression comparison"></div>
-          <p class="note">Low / medium / high aggression changes confidence, not the direction of the economic signal. Medium is the headline model. These experimental probabilities are not yet calibrated.</p>
+          <div id="prediction-batch" aria-label="Prediction confidence range"></div>
         </div>
       </div>
       <div id="sources" class="source-list"></div>
@@ -1513,16 +1563,34 @@
     document.getElementById("data-confidence").textContent =
       dataPrediction.error ? "? data probability" : `${formatPct(dataPrediction.confidence)} data probability`;
     document.getElementById("data-rationale").textContent = dataPrediction.rationale;
-    const predictionBatch = document.getElementById("prediction-batch");
-    for (const aggression of Object.keys(dataDecisionModel.temperatures)) {
-      const card = document.createElement("div");
-      card.className = "backtest-card";
-      const prediction = dataPrediction.variants?.[aggression];
-      card.textContent = prediction
-        ? `${aggression.toUpperCase()}: ${prediction.decision.toUpperCase()} ${formatPct(prediction.confidence)} | Raise ${formatPct(prediction.probabilities.raise)} / Hold ${formatPct(prediction.probabilities.hold)} / Cut ${formatPct(prediction.probabilities.cut)}`
-        : `${aggression.toUpperCase()}: ? Prediction unavailable`;
-      predictionBatch.appendChild(card);
+    function renderPredictionBatch(container, variants) {
+      container.replaceChildren();
+      const { low, medium, high } = variants || {};
+      if (!low || !medium || !high) {
+        container.textContent = "Prediction range unavailable";
+        return;
+      }
+      const labels = document.createElement("div");
+      labels.className = "prediction-range-labels";
+      for (const [name, prediction] of [["Low", low], ["Medium", medium], ["High", high]]) {
+        const label = document.createElement("span");
+        label.textContent = `${name}: ${prediction.decision.toUpperCase()} ${formatPct(prediction.confidence)}`;
+        labels.appendChild(label);
+      }
+      const track = document.createElement("div");
+      track.className = "prediction-range-track";
+      track.setAttribute("aria-hidden", "true");
+      const marker = document.createElement("span");
+      marker.className = "prediction-range-marker";
+      const spread = high.confidence - low.confidence;
+      marker.style.left = `${spread > 0 ? Math.max(0, Math.min(1, (medium.confidence - low.confidence) / spread)) * 100 : 50}%`;
+      track.appendChild(marker);
+      const breakdown = document.createElement("p");
+      breakdown.className = "prediction-medium-values";
+      breakdown.textContent = `Medium: Raise ${formatPct(medium.probabilities.raise)} / Hold ${formatPct(medium.probabilities.hold)} / Cut ${formatPct(medium.probabilities.cut)}`;
+      container.append(labels, track, breakdown);
     }
+    renderPredictionBatch(document.getElementById("prediction-batch"), dataPrediction.variants);
 
     const sources = document.getElementById("sources");
     const sourceItems = new Set();
