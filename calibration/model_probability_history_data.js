@@ -1,5 +1,5 @@
 window.__MODEL_PROBABILITY_HISTORY_DATA__ = {
-  "generated_at": "2026-12-16T15:32:48.270644+00:00",
+  "generated_at": "2026-12-16T17:08:42.698602+00:00",
   "snapshots": [
     {
       "bias": 0.349205,
@@ -3917,6 +3917,90 @@ window.__MODEL_PROBABILITY_HISTORY_DATA__ = {
           "cut": 0.0153,
           "hold": 0.1953,
           "raise": 0.7894
+        }
+      },
+      "model_config": {
+        "hold_utility": 0.1,
+        "macro_weights": {
+          "breakeven": 0.14,
+          "cpi": 0.24,
+          "fiscal": 0.04,
+          "gdp": 0.12,
+          "labor": 0.21,
+          "policyRate": 0.05,
+          "ppi": 0.12,
+          "treasury": 0.08
+        },
+        "recent_action_hold_boost": 0.1,
+        "recent_action_reversal_penalty": 0.05,
+        "temperatures": {
+          "high": 3.2,
+          "low": 1.6,
+          "medium": 2.4
+        },
+        "version": "data-v2-batch-1"
+      },
+      "model_version": "data-v2-batch-1",
+      "previous_decision": "raise",
+      "probabilities": {
+        "cut": 0.119584,
+        "hold": 0.407907,
+        "raise": 0.472509
+      },
+      "target_meeting": "2027-01-27",
+      "variants": {
+        "high": {
+          "confidence": 0.504521,
+          "decision": "raise",
+          "probabilities": {
+            "cut": 0.080766,
+            "hold": 0.414712,
+            "raise": 0.504521
+          }
+        },
+        "low": {
+          "confidence": 0.433511,
+          "decision": "raise",
+          "probabilities": {
+            "cut": 0.173451,
+            "hold": 0.393038,
+            "raise": 0.433511
+          }
+        },
+        "medium": {
+          "confidence": 0.472509,
+          "decision": "raise",
+          "probabilities": {
+            "cut": 0.119584,
+            "hold": 0.407907,
+            "raise": 0.472509
+          }
+        }
+      }
+    },
+    {
+      "batch_id": "1a8541579212632e",
+      "bias": 0.261258,
+      "captured_at": "2026-12-16T17:08:42.698051+00:00",
+      "confidence": 0.472509,
+      "decision": "raise",
+      "macro_inputs": {
+        "breakeven": -0.46,
+        "cpi": 0.426,
+        "fiscal": 0.1217,
+        "gdp": 0.7667,
+        "labor": 0.0744,
+        "policyRate": -0.3629,
+        "ppi": 1.0,
+        "treasury": 0.11333333333333329
+      },
+      "market_prediction": {
+        "confidence": 0.7852,
+        "decision": "raise",
+        "probabilities": {
+          "cut": 0.0157,
+          "hold": 0.1991,
+          "raise": 0.7852
         }
       },
       "model_config": {
